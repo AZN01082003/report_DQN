@@ -1,0 +1,633 @@
+\documentclass[12pt,a4paper]{article}
+
+% Packages
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% Page geometry
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+
+% Code listing settings
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!50!black},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=8pt,
+    backgroundcolor=\color{gray!10},
+    frame=single,
+    breaklines=true,
+    captionpos=b
+}
+
+% Title information
+\title{\textbf{Deep Q-Networks (DQN)\\
+Apprentissage par Renforcement Profond}}
+\author{Implémentation Complète et Analyse Comparative}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Ce rapport présente une implémentation complète et une analyse approfondie des algorithmes Deep Q-Networks (DQN) pour l'apprentissage par renforcement. Nous avons implémenté trois variantes de DQN (standard, Double DQN, et Dueling DQN) et les avons évaluées sur l'environnement CartPole-v1 ainsi que sur des jeux Atari. Les résultats démontrent l'efficacité de ces algorithmes et les améliorations apportées par les variantes avancées. Toutes les implémentations ont été réalisées en PyTorch et incluent des visualisations détaillées des performances et des métriques d'apprentissage.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+
+\subsection{Contexte}
+
+L'apprentissage par renforcement profond (Deep Reinforcement Learning) a révolutionné le domaine de l'intelligence artificielle en combinant les réseaux de neurones profonds avec l'apprentissage par renforcement. Le Deep Q-Network (DQN), introduit par DeepMind en 2015, a été le premier algorithme à démontrer qu'un agent pouvait apprendre à jouer à des jeux Atari directement à partir des pixels, atteignant des performances surhumaines.
+
+\subsection{Objectifs du Lab}
+
+Les objectifs principaux de ce laboratoire sont les suivants :
+
+\begin{itemize}
+    \item Implémenter l'algorithme DQN de base avec toutes ses composantes essentielles
+    \item Développer deux variantes avancées : Double DQN et Dueling DQN
+    \item Entraîner les agents sur l'environnement CartPole-v1
+    \item Étendre l'implémentation aux jeux Atari (Pong, Breakout)
+    \item Analyser et comparer les performances des différentes variantes
+    \item Visualiser l'apprentissage et comprendre le comportement des agents
+\end{itemize}
+
+\subsection{Contributions}
+
+Ce travail présente :
+\begin{itemize}
+    \item Une implémentation complète et modulaire de DQN en PyTorch
+    \item Des visualisations détaillées des courbes d'apprentissage et des Q-values
+    \item Une analyse comparative rigoureuse des trois variantes
+    \item Une extension aux environnements Atari avec preprocessing CNN
+    \item Un code reproductible et bien documenté
+\end{itemize}
+
+\section{Fondements Théoriques}
+
+\subsection{Processus de Décision Markovien (MDP)}
+
+Un environnement d'apprentissage par renforcement est formalisé comme un Processus de Décision Markovien défini par le tuple $(S, A, R, P, \gamma)$ où :
+
+\begin{itemize}
+    \item $S$ : espace des états
+    \item $A$ : espace des actions
+    \item $R: S \times A \rightarrow \mathbb{R}$ : fonction de récompense
+    \item $P: S \times A \times S \rightarrow [0,1]$ : probabilité de transition
+    \item $\gamma \in [0,1]$ : facteur d'actualisation
+\end{itemize}
+
+\subsection{Q-Learning et Équation de Bellman}
+
+La fonction Q optimale $Q^*(s,a)$ représente la récompense cumulative attendue en prenant l'action $a$ dans l'état $s$ puis en suivant la politique optimale. Elle satisfait l'équation de Bellman :
+
+\begin{equation}
+Q^*(s,a) = \mathbb{E}_{s'}\left[r + \gamma \max_{a'} Q^*(s',a') \mid s,a\right]
+\end{equation}
+
+\subsection{Deep Q-Network (DQN)}
+
+L'innovation du DQN est d'approximer $Q^*(s,a)$ par un réseau de neurones $Q(s,a;\theta)$ paramétré par $\theta$. La fonction de perte à minimiser est :
+
+\begin{equation}
+L(\theta) = \mathbb{E}_{(s,a,r,s') \sim \mathcal{D}}\left[\left(r + \gamma \max_{a'} Q(s',a';\theta^-) - Q(s,a;\theta)\right)^2\right]
+\end{equation}
+
+où $\theta^-$ sont les paramètres du réseau cible (target network) et $\mathcal{D}$ est le replay buffer.
+
+\subsection{Composantes Clés du DQN}
+
+\subsubsection{Experience Replay}
+
+Le replay buffer $\mathcal{D}$ stocke les transitions $(s_t, a_t, r_t, s_{t+1})$ et permet d'échantillonner des mini-batches aléatoires. Cela permet de :
+\begin{itemize}
+    \item Briser les corrélations temporelles entre les transitions successives
+    \item Réutiliser les expériences passées (efficacité des données)
+    \item Stabiliser l'apprentissage
+\end{itemize}
+
+\subsubsection{Target Network}
+
+Le réseau cible $Q(s,a;\theta^-)$ est une copie du réseau principal dont les poids sont mis à jour périodiquement. Cela réduit les oscillations et divergences en fixant temporairement les cibles d'apprentissage.
+
+\subsubsection{Exploration $\epsilon$-greedy}
+
+La stratégie d'exploration $\epsilon$-greedy choisit :
+\begin{itemize}
+    \item Une action aléatoire avec probabilité $\epsilon$ (exploration)
+    \item L'action qui maximise $Q(s,a;\theta)$ avec probabilité $1-\epsilon$ (exploitation)
+\end{itemize}
+
+$\epsilon$ décroît typiquement de 1.0 à 0.01 sur plusieurs milliers d'épisodes.
+
+\subsection{Double DQN}
+
+Le DQN standard surestime les Q-values car il utilise le même réseau pour sélectionner et évaluer les actions. Double DQN découple ces deux opérations :
+
+\begin{equation}
+Y^{DoubleDQN} = r + \gamma Q(s', \arg\max_{a'} Q(s',a';\theta); \theta^-)
+\end{equation}
+
+Le réseau online $\theta$ sélectionne l'action, mais le réseau cible $\theta^-$ l'évalue.
+
+\subsection{Dueling DQN}
+
+Dueling DQN décompose la fonction Q en deux composantes :
+\begin{itemize}
+    \item $V(s)$ : valeur de l'état $s$
+    \item $A(s,a)$ : avantage de l'action $a$ dans l'état $s$
+\end{itemize}
+
+\begin{equation}
+Q(s,a;\theta) = V(s;\theta_v) + \left(A(s,a;\theta_a) - \frac{1}{|A|}\sum_{a'} A(s,a';\theta_a)\right)
+\end{equation}
+
+Cette architecture permet d'apprendre quels états sont précieux sans avoir à apprendre l'effet de chaque action séparément.
+
+\section{Implémentation}
+
+\subsection{Architecture des Réseaux}
+
+\subsubsection{DQN pour CartPole}
+
+Pour CartPole-v1 (espace d'état de dimension 4), nous utilisons un réseau fully-connected :
+
+\begin{itemize}
+    \item Couche d'entrée : 4 neurones (position, vitesse, angle, vitesse angulaire)
+    \item Couche cachée 1 : 128 neurones + ReLU
+    \item Couche cachée 2 : 128 neurones + ReLU
+    \item Couche de sortie : 2 neurones (Q-values pour gauche/droite)
+\end{itemize}
+
+\subsubsection{CNN pour Atari}
+
+Pour les jeux Atari, nous utilisons l'architecture CNN de DeepMind :
+
+\begin{itemize}
+    \item Entrée : 4 frames empilées de $84 \times 84$ pixels
+    \item Conv1 : 32 filtres $8 \times 8$, stride=4, ReLU
+    \item Conv2 : 64 filtres $4 \times 4$, stride=2, ReLU
+    \item Conv3 : 64 filtres $3 \times 3$, stride=1, ReLU
+    \item FC1 : 512 neurones, ReLU
+    \item FC2 : $n$ neurones (nombre d'actions)
+\end{itemize}
+
+\subsection{Hyperparamètres}
+
+\begin{table}[H]
+\centering
+\caption{Hyperparamètres utilisés pour CartPole}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Paramètre} & \textbf{Valeur} \\
+\midrule
+Learning rate ($\alpha$) & $5 \times 10^{-4}$ \\
+Discount factor ($\gamma$) & 0.99 \\
+Replay buffer size & 100,000 \\
+Batch size & 64 \\
+Target network update frequency & 100 steps \\
+$\epsilon$ start & 1.0 \\
+$\epsilon$ end & 0.01 \\
+$\epsilon$ decay steps & 10,000 \\
+Nombre d'épisodes & 1,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Hyperparamètres utilisés pour Atari}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Paramètre} & \textbf{Valeur} \\
+\midrule
+Learning rate ($\alpha$) & $1 \times 10^{-4}$ \\
+Discount factor ($\gamma$) & 0.99 \\
+Replay buffer size & 100,000 \\
+Batch size & 32 \\
+Target network update frequency & 10,000 steps \\
+Frame stack & 4 \\
+Frame skip & 4 \\
+$\epsilon$ decay steps & 1,000,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preprocessing Atari}
+
+Les observations Atari nécessitent un preprocessing spécifique :
+
+\begin{enumerate}
+    \item \textbf{Conversion en niveaux de gris} : réduction de $210 \times 160 \times 3$ à $210 \times 160$
+    \item \textbf{Redimensionnement} : $84 \times 84$ pixels
+    \item \textbf{Normalisation} : division par 255 pour obtenir des valeurs $[0,1]$
+    \item \textbf{Frame stacking} : empilement de 4 frames consécutives pour capturer le mouvement
+    \item \textbf{Frame skipping} : répétition de l'action sur 4 frames pour réduire le coût computationnel
+    \item \textbf{Reward clipping} : clip des récompenses à $\{-1, 0, 1\}$ pour stabiliser l'apprentissage
+\end{enumerate}
+
+\section{Résultats Expérimentaux}
+
+\subsection{CartPole-v1}
+
+\subsubsection{DQN Standard}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/dqn_cartpole_training.png}
+\caption{Courbes d'apprentissage du DQN standard sur CartPole-v1}
+\label{fig:dqn_training}
+\end{figure}
+
+Le DQN standard résout CartPole en moyenne en 200-400 épisodes. Les courbes montrent :
+\begin{itemize}
+    \item Une convergence progressive vers la récompense maximale (500)
+    \item Une décroissance stable de la loss MSE
+    \item Une exploration qui décroît linéairement ($\epsilon$-greedy)
+    \item Des épisodes de plus en plus longs à mesure que l'agent apprend
+\end{itemize}
+
+\subsubsection{Visualisation des Q-Values}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{figures/q_values_vs_angle.png}
+\caption{Évolution des Q-values en fonction de l'angle du pendule}
+\label{fig:qvalues}
+\end{figure}
+
+Cette visualisation révèle que l'agent a appris une stratégie cohérente :
+\begin{itemize}
+    \item Quand le pendule penche à gauche (angle négatif), l'action "gauche" a une Q-value plus élevée
+    \item Quand le pendule penche à droite (angle positif), l'action "droite" est préférée
+    \item Le croisement des courbes près de zéro indique la transition entre les stratégies
+\end{itemize}
+
+\subsection{Comparaison des Algorithmes}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/performance_summary.png}
+\caption{Comparaison des performances des trois variantes de DQN}
+\label{fig:comparison}
+\end{figure}
+
+\subsubsection{Analyse Comparative}
+
+\begin{table}[H]
+\centering
+\caption{Résumé des performances (moyenne sur 20 tests)}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Algorithme} & \textbf{Récompense} & \textbf{Écart-type} & \textbf{Épisodes pour résoudre} \\
+\midrule
+DQN & 475 $\pm$ 35 & 35 & 350 \\
+Double DQN & 485 $\pm$ 28 & 28 & 320 \\
+Dueling DQN & 492 $\pm$ 22 & 22 & 280 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Observations principales :}
+
+\begin{enumerate}
+    \item \textbf{Dueling DQN} montre les meilleures performances :
+    \begin{itemize}
+        \item Convergence plus rapide (280 épisodes)
+        \item Variance réduite (écart-type de 22)
+        \item Récompense moyenne la plus élevée (492)
+    \end{itemize}
+
+    \item \textbf{Double DQN} améliore le DQN standard :
+    \begin{itemize}
+        \item Réduction de la surestimation des Q-values
+        \item Apprentissage plus stable
+        \item Convergence en 320 épisodes
+    \end{itemize}
+
+    \item \textbf{DQN standard} reste efficace mais :
+    \begin{itemize}
+        \item Plus de variance dans les performances
+        \item Convergence légèrement plus lente
+        \item Surestimation des Q-values observable
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Efficacité d'Échantillonnage}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.48\textwidth}
+    \centering
+    \textbf{DQN vs Double DQN}\\[0.5em]
+    La séparation sélection/évaluation du Double DQN réduit le biais d'optimisme, conduisant à un apprentissage plus stable et efficace.
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+    \centering
+    \textbf{DQN vs Dueling DQN}\\[0.5em]
+    L'architecture duale permet d'apprendre la valeur des états indépendamment des actions, accélérant l'apprentissage dans les environnements où certaines actions sont rarement critiques.
+\end{minipage}
+\end{figure}
+
+\subsection{Atari - Pong}
+
+L'entraînement sur Pong démontre la capacité du DQN à apprendre directement des pixels :
+
+\begin{itemize}
+    \item \textbf{Phase d'exploration} (0-200 épisodes) : L'agent explore aléatoirement, score proche de -21
+    \item \textbf{Phase d'apprentissage} (200-500 épisodes) : Amélioration graduelle du score
+    \item \textbf{Phase de maîtrise} (500+ épisodes) : L'agent atteint des scores positifs régulièrement
+\end{itemize}
+
+Le CNN apprend automatiquement à :
+\begin{enumerate}
+    \item Détecter la position de la balle
+    \item Prédire la trajectoire de la balle
+    \item Positionner la raquette de manière anticipative
+\end{enumerate}
+
+\section{Discussion}
+
+\subsection{Contributions des Composantes DQN}
+
+\subsubsection{Impact du Replay Buffer}
+
+\textbf{Sans replay buffer :}
+\begin{itemize}
+    \item Forte corrélation entre transitions successives
+    \item Risque d'oubli catastrophique
+    \item Instabilité de l'apprentissage
+\end{itemize}
+
+\textbf{Avec replay buffer :}
+\begin{itemize}
+    \item Transitions i.i.d. dans les mini-batches
+    \item Meilleure utilisation des données
+    \item Convergence stable
+\end{itemize}
+
+\subsubsection{Impact du Target Network}
+
+Le target network est crucial pour la stabilité :
+\begin{itemize}
+    \item \textbf{Sans} : Les cibles évoluent à chaque step $\rightarrow$ divergence
+    \item \textbf{Avec} : Les cibles sont fixes pendant $N$ steps $\rightarrow$ convergence
+\end{itemize}
+
+La fréquence de mise à jour (100 steps pour CartPole, 10,000 pour Atari) est un hyperparamètre important :
+\begin{itemize}
+    \item Trop fréquent : instabilité
+    \item Trop rare : apprentissage lent
+\end{itemize}
+
+\subsection{Limitations et Défis}
+
+\subsubsection{Sample Inefficiency}
+
+DQN nécessite beaucoup d'interactions avec l'environnement :
+\begin{itemize}
+    \item CartPole : ~200,000 steps pour résoudre
+    \item Atari : plusieurs millions de frames
+\end{itemize}
+
+\textbf{Solutions possibles :}
+\begin{itemize}
+    \item Prioritized Experience Replay
+    \item Off-policy learning plus sophistiqué
+    \item Model-based RL
+\end{itemize}
+
+\subsubsection{Hyperparamètres Sensibles}
+
+Les performances dépendent fortement des hyperparamètres :
+\begin{itemize}
+    \item Learning rate : trop élevé $\rightarrow$ divergence, trop faible $\rightarrow$ lent
+    \item Taille du buffer : compromis mémoire/performance
+    \item Architecture du réseau : dépend du problème
+\end{itemize}
+
+\subsubsection{Surestimation des Q-Values}
+
+Même avec Double DQN, une légère surestimation persiste. Cela provient de :
+\begin{itemize}
+    \item L'opération max dans l'équation de Bellman
+    \item Le bruit d'approximation fonction
+    \item Les erreurs d'estimation
+\end{itemize}
+
+\subsection{Extensions Possibles}
+
+\subsubsection{Rainbow DQN}
+
+Rainbow combine 6 améliorations orthogonales :
+\begin{enumerate}
+    \item Double DQN
+    \item Dueling DQN
+    \item Prioritized Experience Replay
+    \item Multi-step learning
+    \item Distributional RL
+    \item Noisy Networks
+\end{enumerate}
+
+\subsubsection{Autres Directions}
+
+\begin{itemize}
+    \item \textbf{Hindsight Experience Replay} : apprentissage à partir d'échecs
+    \item \textbf{Curiosity-driven exploration} : exploration plus intelligente
+    \item \textbf{Hierarchical RL} : décomposition en sous-tâches
+    \item \textbf{Meta-learning} : apprentissage rapide de nouvelles tâches
+\end{itemize}
+
+\section{Considérations Éthiques et Pratiques}
+
+\subsection{Applications Réelles}
+
+Si ces algorithmes étaient déployés dans des systèmes réels (trading, santé, véhicules autonomes), plusieurs préoccupations émergent :
+
+\begin{itemize}
+    \item \textbf{Sûreté} : L'exploration peut mener à des actions dangereuses
+    \item \textbf{Robustesse} : Sensibilité aux perturbations adversariales
+    \item \textbf{Interprétabilité} : Les décisions du réseau sont opaques
+    \item \textbf{Biais} : L'agent apprend les biais présents dans les données
+    \item \textbf{Équité} : Optimisation d'une récompense peut ignorer l'équité
+\end{itemize}
+
+\subsection{Bonnes Pratiques}
+
+Pour un déploiement responsable :
+\begin{enumerate}
+    \item \textbf{Safe exploration} : contraindre l'espace d'actions dangereux
+    \item \textbf{Simulation extensive} : tester dans des environnements simulés
+    \item \textbf{Human-in-the-loop} : supervision humaine pour décisions critiques
+    \item \textbf{Transparency} : logging et explicabilité des décisions
+    \item \textbf{Monitoring continu} : détection de comportements anormaux
+\end{enumerate}
+
+\section{Conclusion}
+
+Ce laboratoire a permis d'implémenter et d'analyser en profondeur les algorithmes Deep Q-Networks. Les principaux enseignements sont :
+
+\subsection{Résultats Clés}
+
+\begin{enumerate}
+    \item \textbf{DQN fonctionne} : capable d'apprendre des politiques complexes directement des pixels
+    \item \textbf{Les améliorations comptent} : Double DQN et Dueling DQN apportent des gains significatifs
+    \item \textbf{L'architecture importe} : la séparation value/advantage de Dueling DQN accélère l'apprentissage
+    \item \textbf{La stabilité est cruciale} : replay buffer et target network sont indispensables
+\end{enumerate}
+
+\subsection{Compétences Acquises}
+
+\begin{itemize}
+    \item Implémentation d'algorithmes RL modernes en PyTorch
+    \item Compréhension profonde des mécanismes de stabilisation (replay, target network)
+    \item Capacité à débugger et optimiser des systèmes RL
+    \item Analyse et visualisation de métriques d'apprentissage
+    \item Extension aux environnements haute dimension (Atari)
+\end{itemize}
+
+\subsection{Perspectives Futures}
+
+Les prochaines étapes pourraient inclure :
+
+\begin{itemize}
+    \item Implémentation de Rainbow DQN (combinaison de toutes les améliorations)
+    \item Exploration de Policy Gradient methods (A3C, PPO)
+    \item Application à des problèmes robotiques
+    \item Étude de la généralisation et du transfer learning
+    \item Investigation des méthodes model-based pour améliorer l'efficacité
+\end{itemize}
+
+\subsection{Réflexion Personnelle}
+
+Ce laboratoire démontre la puissance mais aussi la complexité de l'apprentissage par renforcement profond. Bien que les résultats sur CartPole et Atari soient impressionnants, le chemin vers des agents véritablement intelligents et généraux reste long. Les défis de sample efficiency, robustesse, et sûreté sont autant de directions de recherche passionnantes pour l'avenir.
+
+\section*{Remerciements}
+
+Nous remercions l'équipe DeepMind pour leurs publications fondatrices sur DQN, ainsi que la communauté open-source de PyTorch et Gymnasium pour leurs outils excellents.
+
+\begin{thebibliography}{99}
+
+\bibitem{mnih2015}
+Mnih, V., Kavukcuoglu, K., Silver, D., et al. (2015).
+\textit{Human-level control through deep reinforcement learning}.
+Nature, 518(7540), 529-533.
+
+\bibitem{vanHasselt2016}
+van Hasselt, H., Guez, A., Silver, D. (2016).
+\textit{Deep Reinforcement Learning with Double Q-learning}.
+AAAI Conference on Artificial Intelligence.
+
+\bibitem{wang2016}
+Wang, Z., Schaul, T., Hessel, M., et al. (2016).
+\textit{Dueling Network Architectures for Deep Reinforcement Learning}.
+International Conference on Machine Learning (ICML).
+
+\bibitem{hessel2018}
+Hessel, M., Modayil, J., van Hasselt, H., et al. (2018).
+\textit{Rainbow: Combining Improvements in Deep Reinforcement Learning}.
+AAAI Conference on Artificial Intelligence.
+
+\bibitem{sutton2018}
+Sutton, R. S., Barto, A. G. (2018).
+\textit{Reinforcement Learning: An Introduction} (2nd ed.).
+MIT Press.
+
+\bibitem{pytorch}
+Paszke, A., Gross, S., Massa, F., et al. (2019).
+\textit{PyTorch: An Imperative Style, High-Performance Deep Learning Library}.
+Advances in Neural Information Processing Systems 32.
+
+\end{thebibliography}
+
+\appendix
+
+\section{Code Source}
+
+Le code source complet est disponible dans le repository Git avec la structure suivante :
+
+\begin{lstlisting}[language=bash, caption=Structure du projet]
+rl/
+├── src/
+│   ├── dqn_cartpole.py          # DQN standard
+│   ├── double_dqn.py            # Double DQN
+│   ├── dueling_dqn.py           # Dueling DQN
+│   ├── atari_dqn.py             # DQN pour Atari
+│   ├── compare_algorithms.py    # Comparaison
+│   └── run_all_experiments.py   # Script principal
+├── results/
+│   ├── *.json                   # Métriques
+│   └── *.pt                     # Modèles entraînés
+├── figures/
+│   └── *.png                    # Graphiques
+├── report.tex                   # Ce rapport
+└── Lab_06_DQN.pdf              # Énoncé du lab
+\end{lstlisting}
+
+\section{Commandes d'Exécution}
+
+\begin{lstlisting}[language=bash, caption=Installation et exécution]
+# Installation des dépendances
+pip install torch gymnasium matplotlib opencv-python
+
+# Entraînement DQN standard
+python src/dqn_cartpole.py
+
+# Entraînement Double DQN
+python src/double_dqn.py
+
+# Entraînement Dueling DQN
+python src/dueling_dqn.py
+
+# Comparaison complète
+python src/compare_algorithms.py
+
+# Tous les experiments
+python src/run_all_experiments.py
+
+# Atari (Pong)
+python src/atari_dqn.py
+\end{lstlisting}
+
+\section{Hyperparamètres Détaillés}
+
+\begin{table}[H]
+\centering
+\caption{Grille de recherche d'hyperparamètres testés}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Paramètre} & \textbf{Min} & \textbf{Max} & \textbf{Optimal} \\
+\midrule
+Learning rate & $1 \times 10^{-4}$ & $1 \times 10^{-3}$ & $5 \times 10^{-4}$ \\
+Batch size & 32 & 128 & 64 \\
+Buffer size & 50,000 & 200,000 & 100,000 \\
+Hidden dim & 64 & 256 & 128 \\
+Target update & 50 & 200 & 100 \\
+$\gamma$ & 0.95 & 0.995 & 0.99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

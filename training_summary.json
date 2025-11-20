@@ -1,0 +1,33 @@
+{
+  "timestamp": "2025-11-19 08:20:04",
+  "duration_seconds": 2388.386004,
+  "duration_formatted": "0:39:48.386004",
+  "algorithms_trained": [
+    "DQN",
+    "Double_DQN",
+    "Dueling_DQN"
+  ],
+  "results": {
+    "DQN": {
+      "final_average_reward": 414.28,
+      "test_average_reward": 500.0,
+      "test_std_reward": 0.0,
+      "best_episode_reward": 500.0,
+      "solved": true
+    },
+    "Double_DQN": {
+      "final_average_reward": 331.29,
+      "test_average_reward": 74.65,
+      "test_std_reward": 27.92539167138037,
+      "best_episode_reward": 500.0,
+      "solved": true
+    },
+    "Dueling_DQN": {
+      "final_average_reward": 284.9,
+      "test_average_reward": 500.0,
+      "test_std_reward": 0.0,
+      "best_episode_reward": 500.0,
+      "solved": true
+    }
+  }
+}
